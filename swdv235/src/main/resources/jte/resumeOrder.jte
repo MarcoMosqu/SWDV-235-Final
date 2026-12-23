@@ -318,7 +318,7 @@
                         Create New Order
                     </a>
 
-                    <a href="/orders/${order.getOrderId()}/new"
+                    <a href="/orders/${order.getOrderId()}/edit"
                        class="secondary-btn">
                         Add or Edit Items
                     </a>

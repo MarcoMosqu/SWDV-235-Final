@@ -21,7 +21,7 @@ public class Main {
         OrderItemController orderItemController = new OrderItemController();
 
         // Create and configure Javalin
-        var app = Javalin.create(config -> {
+        Javalin.create(config -> {
 
             // JSON configuration
             config.jsonMapper(
@@ -82,7 +82,23 @@ public class Main {
 
                 // Account routes
                 path("/account", List.of(AppRole.CUSTOMER), () -> {
+
                     get("", usersController::account);
+
+                    get("/edit", usersController::editAccount);
+
+                    put("/edit", ctx -> {
+
+                        Object userId = ctx.cookieStore().get("user-id");
+
+                        if (userId == null) {
+                            ctx.status(401).result("Please log in.");
+                            return;
+                        }
+
+                        usersController.update(ctx, userId.toString());
+                    });
+
                 });
 
                 // Create a new Order
@@ -90,6 +106,9 @@ public class Main {
 
                     // Display oders by user
                     get("/my-orders", orderController::getUserOrders);
+
+                    // Display details of one order
+                    get("/{orderId}/details", orderController::showDetails);
 
                     // Display the new order page
                     get("/{orderId}/new", orderController::newOrderPage);
@@ -104,77 +123,18 @@ public class Main {
                     get("/{orderId}", orderItemController::resumeOrder);
                     // cancel a order
                     post("/{orderId}/cancel", orderController::deleteOrder);
-                    
+
+                    // Display form for update or add item to an order
+                    get("/{orderId}/edit", orderController::updateOrderPage);
+
+                    // Updating an order item
+                    put("/{orderId}/items", ctx -> {
+                        String orderId = ctx.pathParam("orderId");
+                        orderItemController.updateItems(ctx, orderId);
+                    });
 
                 });
             });
-
-            // Application routes
-            /*
-             * config.routes.apiBuilder(() -> {
-             * 
-             * // Authentication
-             * post("/account", AuthController::authenticate);
-             * get("/logout", AuthController::logout);
-             * 
-             * // Customer account
-             * path("/account", List.of(AppRole.CUSTOMER), () -> {
-             * get(AccountController::renderAccount);
-             * get("/{accountId}/transactions",
-             * AccountController::renderTransactions);
-             * });
-             * 
-             * // Administration
-             * path("/admin", List.of(AppRole.ADMIN), () -> {
-             * get(UsersController::renderUsers);
-             * get("/users/new", UsersController::showCreateForm);
-             * crud("/{id}", usersController);
-             * });
-             * 
-             * // Transactions
-             * path("/transactions", List.of(AppRole.CUSTOMER), () -> {
-             * 
-             * // Display creation form
-             * get("/new", ctx -> {
-             * String view = controller.renderTransactionForm();
-             * ctx.html(view);
-             * });
-             * 
-             * // Display update form
-             * get("/{resourceId}/edit", ctx -> {
-             * String resourceId = ctx.pathParam("resourceId");
-             * 
-             * String description = controller.getTransaction(resourceId);
-             * 
-             * if (description != null) {
-             * String view = controller.renderUpdateForm(
-             * resourceId, description);
-             * ctx.html(view);
-             * } else {
-             * ctx.status(404).result("Transaction not found");
-             * }
-             * });
-             * 
-             * // Create transaction
-             * post("", controller::create);
-             * 
-             * // Update transaction
-             * post("/{resourceId}", ctx -> {
-             * controller.update(
-             * ctx, ctx.pathParam("resourceId"));
-             * });
-             * 
-             * // Delete transaction
-             * post("/{resourceId}/delete", ctx -> {
-             * controller.delete(
-             * ctx, ctx.pathParam("resourceId"));
-             * });
-             * 
-             * // CRUD routes
-             * crud("/{resourceId}", controller);
-             * });
-             * });
-             */
 
         }).start(7070);
     }

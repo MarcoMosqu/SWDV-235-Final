@@ -17,7 +17,7 @@ public interface UserMapper {
     @Options(useGeneratedKeys = true, keyProperty = "userId")
     int insert(User user);
 
-    @Update("UPDATE users SET username = #{username}, password = #{password}, email = #{email}, first_name = #{firstName}, last_name = #{lastName}, role = #{role} WHERE user_id = #{id}")
+    @Update("UPDATE users SET username = #{username}, email = #{email}, first_name = #{firstName}, last_name = #{lastName}, role = #{role} WHERE user_id = #{userId}")
     int update(User user);
 
     @Delete("DELETE FROM users WHERE user_id = #{userId}")

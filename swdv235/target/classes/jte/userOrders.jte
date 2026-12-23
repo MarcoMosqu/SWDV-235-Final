@@ -37,6 +37,10 @@
             Welcome, ${user.getFirstName()}!
         </p>
 
+        <a href="/account" class="btn btn-outline-primary mb-3">
+            &larr; Back to Account
+        </a>
+
         <p>
             You have placed
             <strong>${orders.size()}</strong> order(s).
@@ -60,6 +64,7 @@
                                 <th>Order Number</th>
                                 <th>Order Date</th>
                                 <th>Total Amount</th>
+                                <th>Actions</th>
                             </tr>
                         </thead>
 
@@ -72,6 +77,10 @@
                                     <td>${order.getOrderDate().format(
                                     DateTimeFormatter.ofPattern("MMM dd, yyyy hh:mm a"))}</td>
                                     <td>$${order.getTotalAmount()}</td>
+                                    <td><a href="/orders/${order.getOrderId()}/details"class="btn btn-outline-primary btn-sm">
+                                            View Details
+                                            </a>
+                                    </td>
                                 </tr>
 
                             @endfor

@@ -1,8 +1,6 @@
 package edu.cwi;
 
-import java.math.BigDecimal;
-import java.time.LocalDateTime;
-import java.util.HashMap;
+
 import java.util.List;
 import java.util.Map;
 
@@ -76,12 +74,55 @@ public class UsersController implements CrudHandler {
 
     @Override
     public void update(Context ctx, String resourceId) {
+
         try (SqlSession session = MyBatisConfig.getSqlSessionFactory().openSession()) {
-            User user = ctx.bodyAsClass(User.class);
+
             UserMapper mapper = session.getMapper(UserMapper.class);
-            mapper.update(user);
+
+            // Retrieve existing user
+            User existingUser = mapper.getById(Integer.parseInt(resourceId));
+
+            if (existingUser == null) {
+                ctx.status(404).result("User not found.");
+                return;
+            }
+
+            // Retrieve updated information
+            User updatedUser = ctx.bodyAsClass(User.class);
+
+            // Update editable fields
+            existingUser.setFirstName(updatedUser.getFirstName());
+            existingUser.setLastName(updatedUser.getLastName());
+            existingUser.setUsername(updatedUser.getUsername());
+            existingUser.setEmail(updatedUser.getEmail());
+
+            // Update database
+            int rowsUpdated = mapper.update(existingUser);
+
+            if (rowsUpdated == 0) {
+                ctx.status(404).result("User was not updated.");
+                return;
+            }
+
             session.commit();
-            ctx.json(user);
+
+            ctx.json(existingUser);
+
+        } catch (org.apache.ibatis.exceptions.PersistenceException e) {
+
+            e.printStackTrace();
+
+            String errorMessage = e.getMessage();
+
+            if (errorMessage != null && errorMessage.contains("Duplicate entry")) {
+
+                ctx.status(409).result(
+                        "Username or email is already being used.");
+
+            } else {
+
+                ctx.status(500).result("Unable to update user.");
+            }
         }
     }
 
@@ -136,6 +177,36 @@ public class UsersController implements CrudHandler {
                     "user", user,
                     "orders", orders,
                     "currentOrderNumber", currentOrderNumber));
+        }
+    }
+
+    public void editAccount(Context ctx) {
+
+        try (SqlSession session = MyBatisConfig.getSqlSessionFactory().openSession()) {
+
+            UserMapper mapper = session.getMapper(UserMapper.class);
+
+            // Retrieve authenticated user ID
+            Object userIdValue = ctx.cookieStore().get("user-id");
+
+            if (userIdValue == null) {
+                ctx.status(401).result("Please log in.");
+                return;
+            }
+
+            int userId = Integer.parseInt(userIdValue.toString());
+
+            // Retrieve user from database
+            User user = mapper.getById(userId);
+
+            if (user == null) {
+                ctx.status(404).result("User not found.");
+                return;
+            }
+
+            // Render edit account page
+            ctx.render("jte/editAccount.jte", Map.of("user", user));
+
         }
     }
 

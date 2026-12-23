@@ -316,14 +316,14 @@
                         <span class="cart-total" id="cartTotal">$0.00</span>
                     </div>
 
-                    <button class="primary-btn w-100 mt-4"
+                    <button class="primary-btn w-100 mt-2"
                         id="placeOrderBtn"
                         disabled>
                         Place Order
                     </button>
 
                     <form action="/orders/${order.getOrderId()}/cancel" method="POST">
-                        <button type="submit" class="btn btn-danger">
+                         <button type="submit" class="primary-btn w-100 mt-2">
                             Cancel Order
                         </button>
                     </form>

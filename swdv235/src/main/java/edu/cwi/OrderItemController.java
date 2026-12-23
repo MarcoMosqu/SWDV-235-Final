@@ -6,6 +6,9 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 
 import org.apache.ibatis.session.SqlSession;
 
@@ -158,7 +161,6 @@ public class OrderItemController implements CrudHandler {
 
                                 itemMapper.createOrderItem(item);
 
-                                
                         }
                         // Recalculate the order total
                         orderMapper.updateTotalAmount(orderId);
@@ -168,7 +170,6 @@ public class OrderItemController implements CrudHandler {
                         ctx.status(201).json(Map.of(
                                         "orderId", orderId,
                                         "message", "Order items created successfully"));
-                                        
 
                 }
         }
@@ -270,19 +271,29 @@ public class OrderItemController implements CrudHandler {
 
                         Order order = orderMapper.getById(item.getOrderId());
 
+                        // Verify that the customer owns this order
                         if (order == null || order.getUserId() != userId) {
                                 ctx.status(404).json(Map.of(
                                                 "error", "Order item not found"));
                                 return;
                         }
 
+                        // Delete the selected item
                         itemMapper.deleteOrderItem(itemId);
+
+                        // Recalculate the order total
+                        orderMapper.updateTotalAmount(item.getOrderId());
 
                         session.commit();
 
                         ctx.json(Map.of(
                                         "id", itemId,
                                         "deleted", true));
+
+                } catch (NumberFormatException e) {
+
+                        ctx.status(400).json(Map.of(
+                                        "error", "Invalid order item ID"));
                 }
         }
 
@@ -324,5 +335,245 @@ public class OrderItemController implements CrudHandler {
 
         }
 
-        
+        public void updateOrderPage(Context ctx) {
+
+                Integer userId = ctx.cookieStore().get("user-id");
+
+                if (userId == null) {
+                        ctx.status(401).result("Please log in.");
+                        return;
+                }
+
+                int orderId = Integer.parseInt(ctx.pathParam("orderId"));
+
+                try (SqlSession session = MyBatisConfig
+                                .getSqlSessionFactory().openSession()) {
+
+                        OrderMapper orderMapper = session.getMapper(OrderMapper.class);
+                        OrderItemMapper itemMapper = session.getMapper(OrderItemMapper.class);
+
+                        Order order = orderMapper.getById(orderId);
+
+                        if (order == null || order.getUserId() != userId) {
+                                ctx.status(404).result("Order not found.");
+                                return;
+                        }
+
+                        List<OrderItem> items = itemMapper.getByOrderId(orderId);
+
+                        ctx.render("jte/updateOrderItems.jte", Map.of(
+                                        "order", order,
+                                        "items", items));
+                }
+        }
+
+        private record CatalogProduct(String description, BigDecimal price) {
+        }
+
+        private static final Map<String, CatalogProduct> CATALOG = Map.of(
+                        "Classic Burger",
+                        new CatalogProduct(
+                                        "Beef patty, lettuce, tomato, and our special sauce.",
+                                        new BigDecimal("8.99")),
+
+                        "Pepperoni Pizza",
+                        new CatalogProduct(
+                                        "Mozzarella cheese and pepperoni.",
+                                        new BigDecimal("12.50")),
+
+                        "Garden Salad",
+                        new CatalogProduct(
+                                        "Fresh greens, tomatoes, cucumber, and house dressing.",
+                                        new BigDecimal("7.25")),
+
+                        "Soft Drink",
+                        new CatalogProduct(
+                                        "Refreshing cold soft drink.",
+                                        new BigDecimal("2.50")));
+
+        public void updateItems(Context ctx, String orderId) {
+
+                Integer userId = ctx.cookieStore().get("user-id");
+
+                if (userId == null) {
+                        ctx.status(401).json(Map.of(
+                                        "error", "You must be logged in"));
+                        return;
+                }
+
+                int parsedOrderId;
+
+                try {
+                        parsedOrderId = Integer.parseInt(orderId);
+                } catch (NumberFormatException e) {
+                        ctx.status(400).json(Map.of(
+                                        "error", "Invalid order ID"));
+                        return;
+                }
+
+                try (SqlSession session = MyBatisConfig
+                                .getSqlSessionFactory().openSession()) {
+
+                        try {
+
+                                OrderMapper orderMapper = session.getMapper(OrderMapper.class);
+
+                                OrderItemMapper itemMapper = session.getMapper(OrderItemMapper.class);
+
+                                // 1. Verify that the order exists and belongs to the customer
+                                Order order = orderMapper.getById(parsedOrderId);
+
+                                if (order == null || order.getUserId() != userId) {
+                                        ctx.status(404).json(Map.of(
+                                                        "error", "Order not found"));
+                                        return;
+                                }
+
+                                // 2. Retrieve the current database items
+                                List<OrderItem> existingItems = itemMapper.getByOrderId(parsedOrderId);
+
+                                // Store existing items by ID for easy lookup
+                                Map<Integer, OrderItem> existingItemsMap = new HashMap<>();
+
+                                for (OrderItem item : existingItems) {
+                                        existingItemsMap.put(
+                                                        item.getOrderItemId(), item);
+                                }
+
+                                // 3. Read the complete cart submitted by JavaScript
+                                OrderItemRequest request = ctx.bodyAsClass(OrderItemRequest.class);
+
+                                List<OrderItem> requestedItems = request.getItems();
+
+                                if (requestedItems == null) {
+                                        ctx.status(400).json(Map.of(
+                                                        "error", "Invalid cart information"));
+                                        return;
+                                }
+
+                                // Keep track of existing items that should remain
+                                Set<Integer> retainedItemIds = new HashSet<>();
+
+                                // 4. Validate the entire request before changing the database
+                                for (OrderItem item : requestedItems) {
+
+                                        if (item == null || item.getQuantity() <= 0) {
+                                                ctx.status(400).json(Map.of(
+                                                                "error", "Invalid item quantity"));
+                                                return;
+                                        }
+
+                                        Integer itemId = item.getOrderItemId();
+
+                                        // Existing database item
+                                        if (itemId != null && itemId > 0) {
+
+                                                OrderItem existingItem = existingItemsMap.get(itemId);
+
+                                                // Prevent updating an item from another order
+                                                if (existingItem == null) {
+                                                        ctx.status(400).json(Map.of(
+                                                                        "error", "Invalid order item"));
+                                                        return;
+                                                }
+
+                                                // Prevent submitting the same item twice
+                                                if (!retainedItemIds.add(itemId)) {
+                                                        ctx.status(400).json(Map.of(
+                                                                        "error", "Duplicate order item"));
+                                                        return;
+                                                }
+
+                                        } else {
+
+                                                // New product must exist in our server-side catalog
+                                                if (item.getItemName() == null ||
+                                                                !CATALOG.containsKey(item.getItemName())) {
+
+                                                        ctx.status(400).json(Map.of(
+                                                                        "error", "Invalid product"));
+                                                        return;
+                                                }
+                                        }
+                                }
+
+                                // 5. Update existing items and insert new items
+                                for (OrderItem item : requestedItems) {
+
+                                        Integer itemId = item.getOrderItemId();
+
+                                        // Existing item: update quantity and total
+                                        if (itemId != null && itemId > 0) {
+
+                                                OrderItem existingItem = existingItemsMap.get(itemId);
+
+                                                existingItem.setQuantity(item.getQuantity());
+
+                                                BigDecimal total = existingItem.getItemPrice()
+                                                                .multiply(BigDecimal.valueOf(
+                                                                                existingItem.getQuantity()));
+
+                                                existingItem.setTotal(total);
+
+                                                itemMapper.updateOrderItem(existingItem);
+
+                                        } else {
+
+                                                // New item: use trusted server-side product information
+                                                CatalogProduct product = CATALOG.get(item.getItemName());
+
+                                                OrderItem newItem = new OrderItem();
+
+                                                newItem.setOrderId(parsedOrderId);
+                                                newItem.setItemName(item.getItemName());
+                                                newItem.setItemDescription(product.description());
+                                                newItem.setItemPrice(product.price());
+                                                newItem.setQuantity(item.getQuantity());
+
+                                                BigDecimal total = product.price()
+                                                                .multiply(BigDecimal.valueOf(
+                                                                                item.getQuantity()));
+
+                                                newItem.setTotal(total);
+                                                newItem.setCreatedAt(LocalDateTime.now());
+
+                                                itemMapper.createOrderItem(newItem);
+                                        }
+                                }
+
+                                // 6. Delete existing items removed from the temporary cart
+                                for (OrderItem existingItem : existingItems) {
+
+                                        if (!retainedItemIds.contains(
+                                                        existingItem.getOrderItemId())) {
+
+                                                itemMapper.deleteOrderItem(
+                                                                existingItem.getOrderItemId());
+                                        }
+                                }
+
+                                // 7. Recalculate the complete order total
+                                orderMapper.updateTotalAmount(parsedOrderId);
+
+                                // 8. Save all changes together
+                                session.commit();
+
+                                ctx.json(Map.of(
+                                                "success", true,
+                                                "orderId", parsedOrderId,
+                                                "message", "Order updated successfully"));
+
+                        } catch (Exception e) {
+
+                                session.rollback();
+
+                                e.printStackTrace();
+
+                                ctx.status(500).json(Map.of(
+                                                "error", "Unable to update the order. No changes were saved."));
+                        }
+
+                }
+        }
+
 }
